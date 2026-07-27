@@ -323,9 +323,7 @@ func TestKeysCollidingAfterSanitizationStayDistinct(t *testing.T) {
 	reg.MustRegister(staticCollector(metrics))
 
 	gatheredMetrics, err := reg.Gather()
-	if !assert.NoError(t, err, "colliding keys must not break the whole scrape") {
-		return
-	}
+	require.NoError(t, err, "colliding keys must not break the whole scrape")
 
 	metricsByName := make(map[string]*dto.MetricFamily, len(gatheredMetrics))
 	for _, metric := range gatheredMetrics {
