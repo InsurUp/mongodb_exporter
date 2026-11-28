@@ -1,0 +1,59 @@
+# InsurUp's build of this branch: v0.54.0 with percona/mongodb_exporter#1330 (PMM-15249, the
+# ethtool name collision), until Percona releases that fix. A tag v*-insurup.* builds the
+# exporter for linux/amd64 and linux/arm64, packs each as upstream does
+# (mongodb_exporter-<version>.linux-<arch>/mongodb_exporter), and publishes them with their
+# SHA-256 sums as a GitHub release of that tag.
+name: InsurUp release
+
+on:
+  push:
+    tags:
+      - "v*-insurup.*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: Build for linux/amd64 and linux/arm64
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -eu
+          version="${TAG#v}"
+          commit="$(git rev-parse --short HEAD)"
+          date="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          mkdir -p dist
+          for arch in amd64 arm64; do
+            dir="mongodb_exporter-${version}.linux-${arch}"
+            mkdir -p "dist/${dir}"
+            CGO_ENABLED=0 GOOS=linux GOARCH="${arch}" go build -trimpath \
+              -ldflags "-s -w -X main.version=${TAG} -X main.commit=${commit} -X main.buildDate=${date}" \
+              -o "dist/${dir}/mongodb_exporter" .
+            cp LICENSE README.md CHANGELOG "dist/${dir}/"
+            tar -C dist -czf "dist/${dir}.tar.gz" "${dir}"
+          done
+          cd dist
+          sha256sum ./*.tar.gz | sed 's# \./# #' > sha256sums.txt
+          cat sha256sums.txt
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release create "${TAG}" dist/*.tar.gz dist/sha256sums.txt \
+            --repo "${GITHUB_REPOSITORY}" --title "${TAG}" \
+            --notes "mongodb_exporter v0.54.0 with percona/mongodb_exporter#1330 (PMM-15249: colliding metric names such as the vmxnet3 ethtool counter \"giant hdr\" no longer fail the scrape). Built by InsurUp from branch insurup/ethtool-fix until Percona releases the fix."
